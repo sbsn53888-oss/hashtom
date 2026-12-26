@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>دهم یار</title>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#202124;font:16px/1.8 Vazirmatn,Tahoma,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 16px 110px}
+header{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;text-align:center;margin-bottom:16px}
+h1{font-size:1.4rem;margin:0}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font:inherit;color:inherit;background:#fff;border:1px solid #e6e6e6;border-radius:12px;padding:8px 12px}
+.icon{width:48px;height:48px;font-size:1.5rem;display:grid;place-items:center;padding:0}
+#q{width:100%;background:#fafafa;padding:14px 18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{border:1px solid #eee;border-radius:24px;overflow:hidden}
+.cover{aspect-ratio:1;display:grid;place-items:center;text-align:center;font-size:1.8rem;font-weight:700;color:#fff;background:#0d7f9f center/cover}
+.info{padding:10px 16px}.info b{display:block}.info small{color:#777}
+.row{display:flex;justify-content:space-between;border:1px solid #eee;border-radius:20px;padding:24px 20px;margin-bottom:12px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.dl{display:block;text-align:center;background:#007bef;color:#fff;border-radius:14px;padding:12px;margin:12px 0}
+.editor{min-height:220px;max-height:45vh;overflow:auto;border:1px solid #ccc;border-radius:12px;padding:12px;margin:8px 0}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}
+main img,main video{display:block;width:100%;margin:12px 0;border-radius:8px}
+#fab{position:fixed;bottom:24px;left:calc(50% - 32px);width:64px;height:64px;border-radius:50%;border:0;background:#007bef;color:#fff;font-size:1.6rem}
+#fab.on{background:#1b9e4b}
+dialog{width:min(92vw,480px);border:0;border-radius:20px}
+dialog textarea,dialog input{width:100%;margin:8px 0}
+@media (prefers-color-scheme:dark){
+:root{color-scheme:dark}
+body,#q,button,input,textarea,dialog,.editor{background:#000;color:#fff}
+#q,dialog,.card{background:#111}
+.card,.row,button,input,textarea,.editor,#q{border-color:#262626}
+.info small{color:#9e9e9e}
+.txt span[style],.editor span[style]{background-color:#6d28d9!important}
+#fab{background:#007bef;color:#fff}#fab.on{background:#1b9e4b}
+}
+</style>
+</head>
+<body>
+<main></main>
+<button id="fab" aria-label="ویرایش">✎</button>
+<dialog><form method="dialog"><label></label><div id="field"></div><button value="ok">تأیید</button> <button value="no" formnovalidate>انصراف</button></form></dialog>
+<script>
+const TITLE = ({haftom: 'هفتم یار', hashtom: 'هشتم یار', nohom: 'نهم یار'})[(location.pathname.split('/')[1] || '').toLowerCase()] || 'دهم یار';
+document.title = TITLE;
+const $ = s => document.querySelector(s);
+const main = $('main'), fab = $('#fab');
+let data, editing = false, query = '';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const fa = n => n.toLocaleString('fa-IR');
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; }
+const btn = (text, onclick, cls = '') => el('button', {textContent: text, onclick, className: cls, type: 'button'});
+
+const seg = location.pathname.split('/')[1];
+const REPO = seg && !seg.endsWith('.html') ? seg : location.hostname;
+const API = `https://api.github.com/repos/${location.hostname.split('.')[0]}/${REPO}/contents/content.json`;
+let token = '';
+const seed = () => ({subjects: ['زیست', 'جغرافیا', 'آمادگی دفاعی'].map((name, i) => ({id: 's' + i, name, cover: '', posts: []}))});
+const enc = t => btoa(Array.from(new TextEncoder().encode(t), c => String.fromCharCode(c)).join(''));
+const dec = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const gh = (opt = {}) => fetch(API + (opt.method ? '' : '?t=' + Date.now()), {...opt, cache: 'no-store', headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'}});
+async function load() {
+  if (token) {
+    const r = await gh();
+    if (r.status === 404) return {...seed(), admin: true};
+    if (!r.ok) throw new Error(r.status === 401 ? 'توکن نادرست یا منقضی است' : 'خطای GitHub: ' + r.status);
+    const f = await r.json();
+    return {...JSON.parse(dec(f.content)), sha: f.sha, admin: true};
+  }
+  const r = await fetch('content.json?t=' + Date.now(), {cache: 'no-store'});
+  if (r.status === 404) return seed();
+  if (!r.ok) throw new Error();
+  return r.json();
+}
+async function refresh() {
+  try { data = await load(); render(); }
+  catch (e) { if (!data) main.textContent = 'بارگذاری نشد. اینترنت را بررسی کن.'; }
+}
+let saving = false;
+async function change(fn) {
+  if (saving) return alert('صبر کن تا ذخیره‌ی قبلی تمام شود');
+  saving = true; fab.textContent = '…';
+  const subjects = structuredClone(data.subjects);
+  fn(subjects);
+  try {
+    const r = await gh({method: 'PUT', body: JSON.stringify({message: 'update content', content: enc(JSON.stringify({subjects})), sha: data.sha})});
+    if (r.status === 409 || r.status === 422) { await refresh(); throw new Error('محتوا تغییر کرده بود؛ دوباره امتحان کن'); }
+    if (!r.ok) throw new Error('ذخیره نشد (' + r.status + '). دسترسی توکن را بررسی کن.');
+    data = {subjects, sha: (await r.json()).content.sha, admin: true};
+  } catch (e) { alert(e.message); }
+  saving = false; render();
+}
+// فقط بولد، زیرخط، هایلایت، اندازه و خط جدید نگه داشته می‌شود
+function clean(html) {
+  const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  let out = '';
+  const walk = n => {
+    if (n.nodeType === 3) { out += escape(n.nodeValue); return; }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName, st = n.style, close = [];
+    if (tag === 'BR') { out += '<br>'; return; }
+    if (tag === 'SCRIPT' || tag === 'STYLE') return;
+    if ((tag === 'DIV' || tag === 'P') && out && !out.endsWith('<br>')) out += '<br>';
+    const open = (a, b) => { out += a; close.unshift(b); };
+    if (tag === 'B' || tag === 'STRONG' || st.fontWeight === 'bold' || st.fontWeight >= 600) open('<b>', '</b>');
+    if (tag === 'U' || (st.textDecoration || '').includes('underline')) open('<u>', '</u>');
+    if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\)/.test(st.backgroundColor)) open('<span style="background-color:#d9b8ff">', '</span>');
+    if (tag === 'BIG' || (tag === 'FONT' && n.size > 3)) open('<big><big>', '</big></big>');
+    else if (tag === 'SMALL' || (tag === 'FONT' && n.size && n.size < 3)) open('<small>', '</small>');
+    n.childNodes.forEach(walk);
+    out += close.join('');
+  };
+  new DOMParser().parseFromString(html, 'text/html').body.childNodes.forEach(walk);
+  return out.replace(/<big><big><big><big>/g, '<big><big>').replace(/<\/big><\/big><\/big><\/big>/g, '</big></big>');
+}
+// کدهای سریع: A بزرگ، # بولد، @ زیرخط، ! هایلایت
+function markup(html) {
+  const styles = {A: ['<big><big>', '</big></big>'], '#': ['<b>', '</b>'], '@': ['<u>', '</u>'], '!': ['<span style="background-color:#d9b8ff">', '</span>']};
+  const re = /(?<![A-Za-z])([A#@!]{1,4})(?=[^\sA#@!])(.*?[^\sA#@!])([A#@!]{1,4})(?![A-Za-z])/g;
+  const key = c => [...c].sort().join('');
+  const apply = text => text.replace(re, (all, a, inner, b) =>
+    key(a) !== key(b) ? all : [...new Set(a)].reduce((t, c) => styles[c][0] + t + styles[c][1], apply(inner)));
+  return html.split('<br>').map(line => {
+    const tags = [];
+    const safe = line.replace(/<[^>]*>/g, t => '\u0001' + (tags.push(t) - 1) + '\u0001');
+    return apply(safe).replace(/\u0001(\d+)\u0001/g, (m, i) => tags[i]);
+  }).join('<br>');
+}
+const plain = t => clean(el('div', {textContent: t}).innerHTML);
+function toolbar() {
+  const run = (cmd, v) => { document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, v); };
+  const marked = () => /217, 184, 255|109, 40, 217/.test(document.queryCommandValue('backColor'));
+  const actions = [
+    ['سوال', () => { run('fontSize', 5); if (!document.queryCommandState('bold')) run('bold'); if (!document.queryCommandState('underline')) run('underline'); }],
+    ['B', () => run('bold')], ['زیرخط', () => run('underline')],
+    ['هایلایت', () => run('hiliteColor', marked() ? 'transparent' : '#d9b8ff')],
+    ['A+', () => run('fontSize', 5)], ['A−', () => run('fontSize', 2)],
+    ['ساده', () => { run('removeFormat'); run('hiliteColor', 'transparent'); }]];
+  return el('div', {className: 'tools'}, ...actions.map(([name, act]) => {
+    const b = btn(name, act); b.onmousedown = e => e.preventDefault(); return b;
+  }));
+}
+function ask(label, value = '', type = 'text') {
+  const rich = type === 'rich';
+  const d = $('dialog'), i = rich ? el('div', {className: 'editor', contentEditable: 'true', dir: 'rtl', innerHTML: clean(value)}) : el('input', {required: true, type, value});
+  $('label').textContent = label; $('#field').replaceChildren(...(rich ? [toolbar(), el('small', {textContent: 'کدها: A بزرگ، # بولد، @ زیرخط، ! هایلایت. مثال: A#@سوال؟@#A'}), i] : [i]));
+  d.returnValue = ''; d.showModal();
+  return new Promise(ok => d.onclose = () => ok(d.returnValue !== 'ok' ? '' : !rich ? i.value.trim() : i.textContent.trim() ? markup(clean(i.innerHTML)) : ''));
+}
+async function askLink(label) {
+  const v = await ask(label, 'https://', 'url');
+  if (v && !v.startsWith('https://')) return alert('لینک باید با https:// شروع شود');
+  return v;
+}
+// ابزارهای تغییر نام، جابه‌جایی و حذف برای کتاب، نوشته و محتوا
+function tools(getList, item, ...extra) {
+  if (!editing) return null;
+  const at = l => l.findIndex(x => x.id === item.id);
+  return el('div', {className: 'tools'}, ...extra,
+    btn('بالا', () => change(s => { const l = getList(s), i = at(l); if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; })),
+    btn('حذف', () => confirm('حذف شود؟') && change(s => { const l = getList(s); l.splice(at(l), 1); })));
+}
+const rename = (getList, item, key) => btn('تغییر نام', async () => {
+  const v = await ask('نام جدید', item[key]);
+  if (v) change(s => getList(s).find(x => x.id === item.id)[key] = v);
+});
+const addName = (label, add) => editing && btn('+ ' + label, async () => { const v = await ask(label); if (v) change(s => add(s, v)); });
+const marks = () => { try { return JSON.parse(localStorage.marks) || []; } catch { return []; } };
+const header = (title, back, side) => el('header', {}, back ? el('a', {href: back, className: 'icon', textContent: '→', ariaLabel: 'برگشت'}) : el('span'), el('h1', {textContent: title}), side || el('span'));
+const row = p => el('a', {href: '#p-' + p.id, className: 'row'}, el('span', {textContent: p.title}), el('span', {textContent: '‹'}));
+
+async function notify() {
+  const text = await ask('متن اعلان');
+  if (!text) return;
+  const url = API.replace('content.json', 'notice.json');
+  const headers = {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'};
+  try {
+    const old = await fetch(url + '?t=' + Date.now(), {headers, cache: 'no-store'});
+    const sha = old.ok ? (await old.json()).sha : undefined;
+    const r = await fetch(url, {method: 'PUT', headers, body: JSON.stringify({message: 'notice', content: enc(JSON.stringify({id: Date.now(), text})), sha})});
+    alert(r.ok ? 'اعلان ثبت شد' : 'ارسال نشد: ' + r.status);
+  } catch (e) { alert('ارسال نشد؛ اینترنت را بررسی کن'); }
+}
+function home() {
+  const results = el('div');
+  const draw = () => {
+    const all = data.subjects.flatMap(s => s.posts);
+    const found = query ? all.filter(p => (p.title + p.blocks.map(b => b.type === 'text' ? b.value : '').join(' ')).includes(query)) : all.filter(p => marks().includes(p.id));
+    const cards = data.subjects.filter(s => s.name.includes(query)).map(s => {
+      const cover = el('div', {className: 'cover', textContent: s.cover ? '' : s.name});
+      if (s.cover) cover.style.backgroundImage = `url("${encodeURI(s.cover)}")`;
+      return el('div', {},
+        el('a', {href: '#s-' + s.id}, el('div', {className: 'card'}, cover, el('div', {className: 'info'}, el('b', {textContent: s.name}), el('small', {textContent: s.posts.length ? fa(s.posts.length) + ' نوشته' : 'بدون نوشته'})))),
+        tools(x => x, s, rename(x => x, s, 'name'), btn('جلد', async () => { const v = await askLink('لینک عکس جلد'); if (v) change(all => all.find(x => x.id === s.id).cover = v); })));
+    });
+    results.replaceChildren(el('div', {className: 'grid'}, ...cards), found.length ? el('h3', {textContent: query ? 'نوشته‌ها' : 'نشان‌شده‌ها'}) : '', ...found.map(row));
+  };
+  const q = el('input', {id: 'q', type: 'search', placeholder: 'جستجوی نوشته…', value: query});
+  q.oninput = () => { query = q.value.trim(); draw(); };
+  draw();
+  return [header(TITLE), q, results, addName('کتاب جدید', (s, v) => s.push({id: uid(), name: v, cover: '', posts: []})), editing && btn('🔔 ارسال اعلان', notify)];
+}
+function subject(s) {
+  const list = all => all.find(x => x.id === s.id).posts;
+  return [header(s.name, '#'),
+    ...s.posts.map(p => el('div', {}, row(p), tools(list, p, rename(list, p, 'title')))),
+    !s.posts.length && el('p', {textContent: 'هنوز نوشته‌ای نیست.'}),
+    addName('نوشته‌ی جدید', (all, v) => list(all).push({id: uid(), title: v, blocks: []}))];
+}
+function post(s, p) {
+  const list = all => all.find(x => x.id === s.id).posts.find(x => x.id === p.id).blocks;
+  const add = items => change(all => list(all).push(...items.map(b => ({id: uid(), ...b}))));
+  const mark = btn(marks().includes(p.id) ? '★' : '☆', () => {
+    const m = marks();
+    try { localStorage.marks = JSON.stringify(m.includes(p.id) ? m.filter(x => x !== p.id) : [...m, p.id]); } catch {}
+    render();
+  }, 'icon');
+  const blocks = p.blocks.map(b => {
+    const view = b.type === 'text' ? el('div', {className: 'txt', dir: 'rtl', [b.rich ? 'innerHTML' : 'textContent']: b.rich ? clean(b.value) : b.value})
+      : /\.(jpe?g|png|webp|gif)(\?|$)/i.test(b.value) ? el('img', {src: b.value, alt: b.label, loading: 'lazy'})
+      : /\.(mp4|webm)(\?|$)/i.test(b.value) ? el('video', {src: b.value, controls: true, preload: 'metadata'})
+      : el('a', {className: 'dl', href: b.value, target: '_blank', rel: 'noopener', textContent: '⬇ ' + b.label});
+    const edit = b.type === 'text' && btn('ویرایش', async () => { const v = await ask('متن', b.rich ? b.value : plain(b.value), 'rich'); if (v) change(all => Object.assign(list(all).find(x => x.id === b.id), {value: v, rich: true})); });
+    return el('div', {}, view, tools(list, b, edit));
+  });
+  return [header(p.title, '#s-' + s.id, mark), ...blocks, editing && el('div', {className: 'tools'},
+    btn('+ متن / سوال', async () => { const v = await ask('متن', '', 'rich'); if (v) add([{type: 'text', value: v, rich: true}]); }),
+    btn('+ لینک', async () => {
+      const label = await ask('عنوان لینک'); if (!label) return;
+      const value = await askLink('آدرس لینک'); if (value) add([{type: 'link', label, value}]);
+    })) ];
+}
+function render() {
+  const [t, id] = location.hash.slice(1).split('-');
+  let view;
+  for (const s of data.subjects) {
+    if (t === 's' && s.id === id) view = subject(s);
+    const p = t === 'p' && s.posts.find(x => x.id === id);
+    if (p) view = post(s, p);
+  }
+  main.replaceChildren(...(view || home()).filter(Boolean));
+  fab.className = editing ? 'on' : ''; fab.textContent = editing ? '✓' : '✎';
+}
+fab.onclick = async () => {
+  if (!data) return;
+  if (!token) {
+    token = localStorage.token || await ask('توکن GitHub', '', 'password');
+    if (!token) return;
+    try { data = await load(); localStorage.token = token; }
+    catch (e) { token = ''; delete localStorage.token; return alert(e.message || 'اتصال برقرار نشد'); }
+  }
+  editing = !editing; render();
+};
+onhashchange = () => { if (data) { render(); scrollTo(0, 0); } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('dialog').open) refresh(); });
+refresh();
+</script>
+</body>
+</html>
